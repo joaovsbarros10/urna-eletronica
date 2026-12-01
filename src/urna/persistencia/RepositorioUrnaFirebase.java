@@ -111,8 +111,8 @@ public class RepositorioUrnaFirebase implements RepositorioUrna {
         List<Partido> partidos = new ArrayList<>();
         for (JsonObject documento : listar("partido", "ler os partidos")) {
             JsonObject campos = documento.getAsJsonObject("fields");
-            partidos.add(new Partido(lerIdentificador(documento), Integer.parseInt(ler(campos, "numero", INTEIRO)),
-                    ler(campos, "sigla", TEXTO), ler(campos, "nome", TEXTO)));
+            partidos.add(new Partido(lerIdentificador(documento), (int) lerNumero(campos, "numero"),
+                    lerTexto(campos, "sigla"), lerTexto(campos, "nome")));
         }
         partidos.sort(Comparator.comparingInt(Partido::getNumero));
         return partidos;
@@ -125,9 +125,9 @@ public class RepositorioUrnaFirebase implements RepositorioUrna {
                 ? new Partido(System.currentTimeMillis(), partido.getNumero(), partido.getSigla(), partido.getNome())
                 : partido;
         JsonObject campos = new JsonObject();
-        campos.add("numero", criarValor(INTEIRO, String.valueOf(salvo.getNumero())));
-        campos.add("sigla", criarValor(TEXTO, salvo.getSigla()));
-        campos.add("nome", criarValor(TEXTO, salvo.getNome()));
+        campos.add("numero", criarNumero(salvo.getNumero()));
+        campos.add("sigla", criarTexto(salvo.getSigla()));
+        campos.add("nome", criarTexto(salvo.getNome()));
         gravar("salvar o partido", criarGravacao("partido", String.valueOf(salvo.getIdentificador()), campos, novo));
         return salvo;
     }
@@ -148,15 +148,9 @@ public class RepositorioUrnaFirebase implements RepositorioUrna {
         List<Candidato> candidatos = new ArrayList<>();
         for (JsonObject documento : listar("candidato", "ler os candidatos")) {
             JsonObject campos = documento.getAsJsonObject("fields");
-            List<String> complementos = new ArrayList<>();
-            JsonArray valores = campos.getAsJsonObject("complementos").getAsJsonObject("arrayValue").getAsJsonArray("values");
-            if (valores != null) {
-                valores.forEach(valor -> complementos.add(valor.getAsJsonObject().get(TEXTO).getAsString()));
-            }
-            candidatos.add(Candidato.criar(lerIdentificador(documento), Cargo.valueOf(ler(campos, "cargo", TEXTO)),
-                    ler(campos, "numero", TEXTO), ler(campos, "nome", TEXTO),
-                    partidos.get(Long.parseLong(ler(campos, "partido", INTEIRO))),
-                    Base64.getDecoder().decode(ler(campos, "foto", BYTES)), complementos));
+            candidatos.add(Candidato.criar(lerIdentificador(documento), Cargo.valueOf(lerTexto(campos, "cargo")),
+                    lerTexto(campos, "numero"), lerTexto(campos, "nome"), partidos.get(lerNumero(campos, "partido")),
+                    Base64.getDecoder().decode(ler(campos, "foto", BYTES)), lerLista(campos, "complementos")));
         }
         candidatos.sort(Comparator.comparing(Candidato::getCargo).thenComparing(Candidato::getNumero));
         return candidatos;
@@ -166,18 +160,13 @@ public class RepositorioUrnaFirebase implements RepositorioUrna {
     public Candidato salvarCandidato(Candidato candidato) {
         boolean novo = candidato.getIdentificador() == 0;
         Candidato salvo = novo ? candidato.copiarComIdentificador(System.currentTimeMillis()) : candidato;
-        JsonArray nomes = new JsonArray();
-        salvo.getComplementos().forEach(nome -> nomes.add(criarValor(TEXTO, nome)));
-        JsonObject complementos = new JsonObject();
-        complementos.add("arrayValue", new JsonObject());
-        complementos.getAsJsonObject("arrayValue").add("values", nomes);
         JsonObject campos = new JsonObject();
-        campos.add("cargo", criarValor(TEXTO, salvo.getCargo().name()));
-        campos.add("numero", criarValor(TEXTO, salvo.getNumero()));
-        campos.add("nome", criarValor(TEXTO, salvo.getNome()));
-        campos.add("partido", criarValor(INTEIRO, String.valueOf(salvo.getPartido().getIdentificador())));
+        campos.add("cargo", criarTexto(salvo.getCargo().name()));
+        campos.add("numero", criarTexto(salvo.getNumero()));
+        campos.add("nome", criarTexto(salvo.getNome()));
+        campos.add("partido", criarNumero(salvo.getPartido().getIdentificador()));
         campos.add("foto", criarValor(BYTES, Base64.getEncoder().encodeToString(salvo.getFoto())));
-        campos.add("complementos", complementos);
+        campos.add("complementos", criarLista(salvo.getComplementos()));
         gravar("salvar o candidato", criarGravacao("candidato", String.valueOf(salvo.getIdentificador()), campos, novo));
         return salvo;
     }
@@ -185,8 +174,7 @@ public class RepositorioUrnaFirebase implements RepositorioUrna {
     /** O Firestore não tem chave estrangeira, então a exclusão confere antes se há votos. */
     @Override
     public void excluirCandidato(Candidato candidato) {
-        String identificador = String.valueOf(candidato.getIdentificador());
-        if (!consultarVotos("candidato", criarValor(INTEIRO, identificador), 1).isEmpty()) {
+        if (!consultarVotos("candidato", criarNumero(candidato.getIdentificador()), 1).isEmpty()) {
             throw new UrnaException("Não foi possível excluir o candidato: ele já recebeu votos.");
         }
         gravar("excluir o candidato", criarExclusao("candidato", candidato.getIdentificador()));
@@ -203,10 +191,10 @@ public class RepositorioUrnaFirebase implements RepositorioUrna {
         List<JsonObject> gravacoes = new ArrayList<>();
         for (Voto voto : votos) {
             JsonObject campos = new JsonObject();
-            campos.add("cargo", criarValor(TEXTO, voto.getCargo().name()));
-            campos.add("tipo", criarValor(TEXTO, voto.getTipo()));
+            campos.add("cargo", criarTexto(voto.getCargo().name()));
+            campos.add("tipo", criarTexto(voto.getTipo()));
             if (voto.getCandidato() != null) {
-                campos.add("candidato", criarValor(INTEIRO, String.valueOf(voto.getCandidato().getIdentificador())));
+                campos.add("candidato", criarNumero(voto.getCandidato().getIdentificador()));
             }
             gravacoes.add(criarGravacao("voto", UUID.randomUUID().toString(), campos, true));
         }
@@ -220,15 +208,11 @@ public class RepositorioUrnaFirebase implements RepositorioUrna {
             candidatosPorIdentificador.put(candidato.getIdentificador(), candidato);
         }
         List<Voto> votos = new ArrayList<>();
-        for (JsonObject campos : consultarVotos("cargo", criarValor(TEXTO, cargo.name()), 0)) {
-            String tipo = ler(campos, "tipo", TEXTO);
-            if (tipo.equals("CANDIDATO")) {
-                long identificador = Long.parseLong(ler(campos, "candidato", INTEIRO));
-                votos.add(new VotoCandidato(candidatosPorIdentificador.get(identificador)));
-            } else if (tipo.equals("BRANCO")) {
-                votos.add(new VotoBranco(cargo));
-            } else {
-                votos.add(new VotoNulo(cargo));
+        for (JsonObject campos : consultarVotos("cargo", criarTexto(cargo.name()), 0)) {
+            switch (lerTexto(campos, "tipo")) {
+                case "CANDIDATO" -> votos.add(new VotoCandidato(candidatosPorIdentificador.get(lerNumero(campos, "candidato"))));
+                case "BRANCO" -> votos.add(new VotoBranco(cargo));
+                default -> votos.add(new VotoNulo(cargo));
             }
         }
         return votos;
@@ -239,16 +223,16 @@ public class RepositorioUrnaFirebase implements RepositorioUrna {
     /** Lê todos os documentos de uma coleção, página por página. */
     private List<JsonObject> listar(String colecao, String acao) {
         List<JsonObject> documentos = new ArrayList<>();
-        String pagina = "";
+        String pagina = null;
         do {
-            JsonObject resposta = enviar("GET", "/" + colecao + "?pageSize=300" + pagina, null, acao).getAsJsonObject();
+            String caminho = "/" + colecao + "?pageSize=300"
+                    + (pagina == null ? "" : "&pageToken=" + URLEncoder.encode(pagina, StandardCharsets.UTF_8));
+            JsonObject resposta = enviar("GET", caminho, null, acao).getAsJsonObject();
             if (resposta.has("documents")) {
                 resposta.getAsJsonArray("documents").forEach(documento -> documentos.add(documento.getAsJsonObject()));
             }
-            pagina = resposta.has("nextPageToken")
-                    ? "&pageToken=" + URLEncoder.encode(resposta.get("nextPageToken").getAsString(), StandardCharsets.UTF_8)
-                    : "";
-        } while (!pagina.isEmpty());
+            pagina = resposta.has("nextPageToken") ? resposta.get("nextPageToken").getAsString() : null;
+        } while (pagina != null);
         return documentos;
     }
 
@@ -351,9 +335,46 @@ public class RepositorioUrnaFirebase implements RepositorioUrna {
         return valor;
     }
 
+    private static JsonObject criarTexto(String texto) {
+        return criarValor(TEXTO, texto);
+    }
+
+    private static JsonObject criarNumero(long numero) {
+        return criarValor(INTEIRO, String.valueOf(numero));
+    }
+
+    /** Monta uma lista de textos, por exemplo {@code {"arrayValue": {"values": [...]}}}. */
+    private static JsonObject criarLista(List<String> textos) {
+        JsonArray valores = new JsonArray();
+        textos.forEach(texto -> valores.add(criarTexto(texto)));
+        JsonObject lista = new JsonObject();
+        lista.add("values", valores);
+        JsonObject valor = new JsonObject();
+        valor.add("arrayValue", lista);
+        return valor;
+    }
+
     /** Lê um campo do documento; o Firestore manda inteiros e bytes como texto. */
     private static String ler(JsonObject campos, String nome, String tipo) {
         return campos.getAsJsonObject(nome).get(tipo).getAsString();
+    }
+
+    private static String lerTexto(JsonObject campos, String nome) {
+        return ler(campos, nome, TEXTO);
+    }
+
+    private static long lerNumero(JsonObject campos, String nome) {
+        return Long.parseLong(ler(campos, nome, INTEIRO));
+    }
+
+    /** Lê uma lista de textos; o Firestore omite {@code values} quando a lista é vazia. */
+    private static List<String> lerLista(JsonObject campos, String nome) {
+        List<String> textos = new ArrayList<>();
+        JsonArray valores = campos.getAsJsonObject(nome).getAsJsonObject("arrayValue").getAsJsonArray("values");
+        if (valores != null) {
+            valores.forEach(valor -> textos.add(valor.getAsJsonObject().get(TEXTO).getAsString()));
+        }
+        return textos;
     }
 
     private static long lerIdentificador(JsonObject documento) {
