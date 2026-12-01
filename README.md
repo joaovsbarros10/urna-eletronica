@@ -43,11 +43,12 @@ linha `URNA_FIREBASE_PROJETO=<código do projeto>`.
 ## Compilar
 
 ```bash
-mvnw.cmd package
+mvn package
 ```
 
-Compila o código e gera `target/urna.jar`. Se o Maven falhar com `PKIX path building failed`
-(antivírus inspecionando HTTPS), rode antes `$env:MAVEN_OPTS = "-Djavax.net.ssl.trustStoreType=Windows-ROOT"`.
+Precisa de JDK 17 ou superior e do [Maven](https://maven.apache.org/download.cgi). Compila o código
+e gera `target/urna.jar`. Se o Maven falhar com `PKIX path building failed` (antivírus inspecionando
+HTTPS), rode antes `$env:MAVEN_OPTS = "-Djavax.net.ssl.trustStoreType=Windows-ROOT"`.
 
 ## Estrutura
 
